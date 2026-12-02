@@ -130,6 +130,10 @@ details.src summary{cursor:pointer;color:var(--gold);font-weight:650;font-size:1
 #viewer .bar button{background:var(--card2);border:1px solid var(--line);color:#fff;border-radius:10px;min-width:36px;height:36px;font-size:15px}
 #viewer .pane{flex:1;overflow:auto;-webkit-overflow-scrolling:touch}
 #viewer img{display:block;margin:0 auto;background:#fff}
+#viewer .pane{outline:none}
+.vpg{margin:0 0 14px}.vph{position:sticky;left:0;font-size:11px;color:var(--mute);padding:6px 10px;background:#000}
+.vim{min-height:120px;aspect-ratio:1/1.414}.vim.ok{aspect-ratio:auto;min-height:0}.vim.none{aspect-ratio:auto;min-height:40px;background:#111!important;color:var(--mute)}
+.vend{text-align:center;color:var(--mute);font-size:12px;padding:18px 0 40px}
 #viewer pre{color:#e2e8f0;white-space:pre-wrap;padding:14px;font-size:13px;margin:0}
 input.f,select.f,textarea.f{width:100%;font:inherit;padding:11px 13px;border:1px solid var(--line);border-radius:12px;background:rgba(255,255,255,.05);color:var(--ink)}
 select.f option{background:#0a1322}
@@ -201,8 +205,8 @@ ol.steps{margin:0;padding-left:22px}ol.steps li{margin:6px 0}
 </div></div>
 <div id="viewer">
   <div class="bar"><button id="vx" aria-label="Close">✕</button><div class="ttl" id="vt"></div>
-  <button id="vprev">◀</button><button id="vnext">▶</button><button id="vzo">－</button><button id="vzi">＋</button><button id="vtx">Aa</button></div>
-  <div class="pane" id="vp"><img id="vimg" alt=""><pre id="vtext" class="hidden"></pre></div>
+  <button id="vzo">－</button><button id="vzi">＋</button><button id="vtx">Aa</button></div>
+  <div class="pane" id="vp"></div>
 </div>
 <script src="jszip.min.js"></script>
 <script>
@@ -1167,19 +1171,30 @@ function ansJob(sec){ const P=PAGES.filter(p=>p.doc==="MM"&&(p.ref||"").startsWi
   return `<div class="say"><p><b>${esc(v?v.title:(P[0]&&P[0].title)||sec)}</b> – Maintenance Manual ${esc(sec)}, ${P.length} page${P.length===1?"":"s"}. Swipe through the pages; tap one to zoom.</p></div>`+car(P.map(pageCard),"Procedure")+(v?precCard(sec):""); }
 
 /* ================= page viewer (a screen of its own, so Back closes it) ================= */
-let VIEW={doc:null,p:0,z:1,txt:false}, objURL=null;
+let VIEW={doc:null,p:0,z:1,txt:false,pages:[]}, VURLS=[], VOBS=null;
 function openPage(doc,p){ go("page",{doc,p}); }
+const grpKey=p=>(p.ref||"").replace(/\s*p\.\s*\d+\s*\/\s*\d+.*$/,"").trim();
+function sectionRun(doc,p){ // the whole section (consecutive pages with the same reference) around page p
+  const all=PAGES.filter(x=>x.doc===doc).sort((a,b)=>a.p-b.p); const i=all.findIndex(x=>x.p===p); if(i<0) return [];
+  const k=grpKey(all[i]); let a=i,b=i; while(a>0&&grpKey(all[a-1])===k&&all[a-1].p===all[a].p-1) a--; while(b<all.length-1&&grpKey(all[b+1])===k&&all[b+1].p===all[b].p+1) b++;
+  return all.slice(a,b+1); }
 async function renderPage({doc,p}){
-  VIEW.doc=doc; VIEW.p=p; const pg=PAGES.find(x=>x.doc===doc&&x.p===p);
-  document.getElementById("vt").textContent=pg?refLabel(pg)+(pg.title?" — "+pg.title:""):doc+" p."+p;
-  const blob=await get("imgs",doc+"|"+p); const img=document.getElementById("vimg"), pre=document.getElementById("vtext");
-  if(objURL){URL.revokeObjectURL(objURL);objURL=null}
-  if(blob){objURL=URL.createObjectURL(blob); img.src=objURL; img.classList.toggle("hidden",VIEW.txt);} else {img.removeAttribute("src"); img.classList.add("hidden"); VIEW.txt=true;}
-  pre.textContent=pg?((pg.text||"")+(pg.ocr?"\n\n— text recognised from the drawing (OCR) —\n"+pg.ocr:"")):"";
-  pre.classList.toggle("hidden",!VIEW.txt&&!!blob); applyZoom(); document.getElementById("vp").scrollTo(0,0);
+  VIEW.doc=doc; VIEW.p=p; VURLS.forEach(u=>URL.revokeObjectURL(u)); VURLS=[]; if(VOBS) VOBS.disconnect();
+  let run=sectionRun(doc,p); if(!run.length) run=[{doc,p,ref:"",title:""}]; VIEW.pages=run;
+  const vp=document.getElementById("vp");
+  vp.innerHTML=run.map(pg=>`<div class="vpg" data-p="${pg.p}"><div class="vph">${esc(refLabel(pg))}</div><img class="vim" data-p="${pg.p}" alt=""><pre class="vtx hidden">${esc((pg.text||"")+(pg.ocr?"\n\n— text recognised from the drawing (OCR) —\n"+pg.ocr:""))}</pre></div>`).join("")
+    +`<div class="vend">End of ${esc(grpKey(run[0])||"section")} · ${run.length} page${run.length>1?"s":""}</div>`;
+  applyZoom(); applyTxt();
+  VOBS=new IntersectionObserver(es=>es.forEach(async e=>{ if(!e.isIntersecting) return; const im=e.target; VOBS.unobserve(im); const b=await get("imgs",doc+"|"+im.dataset.p);
+      if(b){ const u=URL.createObjectURL(b); VURLS.push(u); im.onload=()=>im.classList.add("ok"); im.src=u; } else { im.classList.add("none"); im.alt="No page image on this device – tap Aa for the text"; } }),{root:vp,rootMargin:"1800px 0px"});
+  vp.querySelectorAll(".vim").forEach(im=>VOBS.observe(im));
+  const tgt=vp.querySelector(`.vpg[data-p="${p}"]`); vp.scrollTop=tgt?tgt.offsetTop-vp.offsetTop:0; setTitle(p);
+  vp.tabIndex=-1; setTimeout(()=>vp.focus({preventScroll:true}),50);
 }
-function applyZoom(){ document.getElementById("vp").style.overflowX=VIEW.z>1.05?"auto":"hidden";const img=document.getElementById("vimg"); img.style.width=(document.getElementById("vp").clientWidth*VIEW.z)+"px";}
-function step(d){const list=PAGES.filter(x=>x.doc===VIEW.doc).map(x=>x.p).sort((a,b)=>a-b); const k=list.indexOf(VIEW.p)+d; if(k>=0&&k<list.length) go("page",{doc:VIEW.doc,p:list[k]},true);}
+function setTitle(p){ const pg=VIEW.pages.find(x=>x.p===p)||{}; const i=VIEW.pages.indexOf(pg);
+  document.getElementById("vt").textContent=(pg.ref?refLabel(pg):VIEW.doc+" p."+p)+(pg.title?" — "+pg.title:"")+(VIEW.pages.length>1?`  ·  page ${i+1} of ${VIEW.pages.length} in this section`:""); }
+function applyZoom(){ const vp=document.getElementById("vp"); vp.style.overflowX=VIEW.z>1.05?"auto":"hidden"; const w=(vp.clientWidth-(VIEW.z>1.05?0:0))*VIEW.z; vp.querySelectorAll(".vim").forEach(im=>im.style.width=w+"px"); }
+function applyTxt(){ document.querySelectorAll("#vp .vim").forEach(im=>im.classList.toggle("hidden",VIEW.txt)); document.querySelectorAll("#vp .vtx").forEach(t=>t.classList.toggle("hidden",!VIEW.txt)); }
 function openRef(doc,ref){const code=ref.split(" ")[0]; const pgno=(ref.match(/p\.(\d+)\/\d+/)||[])[1];
   const pg=PAGES.find(p=>p.doc===doc&&(p.ref||"").startsWith(code)&&(!pgno||(p.ref||"").includes("p."+pgno+"/")))||PAGES.find(p=>p.doc===doc&&(p.ref||"").startsWith(code));
   if(pg) openPage(pg.doc,pg.p); else toast(ref+": this manual is not loaded on this device.");}
@@ -1201,7 +1216,7 @@ function vLibrary(m,{d}){
 }
 
 /* ================= settings ================= */
-function vSettings(m){ screen(m,`<div class="card"><h3>Swipe direction</h3><div class="small">For manual pages and answer cards.</div><div class="seg" style="margin-top:10px"><button data-d="h" class="${SET.dir!=="v"?"on":""}">◀ ▶ Left / right</button><button data-d="v" class="${SET.dir==="v"?"on":""}">▲ ▼ Up / down</button></div></div>
+function vSettings(m){ screen(m,`<div class="card"><h3>Answer cards</h3><div class="small">How the answer cards move on the phone. Manual pages always open as one long scroll of the whole section.</div><div class="seg" style="margin-top:10px"><button data-d="h" class="${SET.dir!=="v"?"on":""}">◀ ▶ Left / right</button><button data-d="v" class="${SET.dir==="v"?"on":""}">▲ ▼ Up / down</button></div></div>
   <div class="card small">Pages always fit the screen width. Pinch to zoom; when zoomed in, drag to move around the page.</div>`);
   m.querySelectorAll(".seg button").forEach(b=>b.onclick=async()=>{SET.dir=b.dataset.d; await put("kv","settings",SET); show(CUR);}); }
 
@@ -1294,17 +1309,17 @@ document.getElementById("hm").onclick=()=>openMenu();
 document.getElementById("q").placeholder="Ask a follow-up…";
 document.getElementById("hb").onclick=()=>history.back();
 document.getElementById("vx").onclick=()=>history.back();
-document.getElementById("vprev").onclick=()=>step(-1); document.getElementById("vnext").onclick=()=>step(1);
 document.getElementById("vzi").onclick=()=>{VIEW.z=Math.min(5,VIEW.z*1.35);applyZoom()}; document.getElementById("vzo").onclick=()=>{VIEW.z=Math.max(.5,VIEW.z/1.35);applyZoom()};
-document.getElementById("vtx").onclick=()=>{VIEW.txt=!VIEW.txt; document.getElementById("vimg").classList.toggle("hidden",VIEW.txt); document.getElementById("vtext").classList.toggle("hidden",!VIEW.txt)};
+document.getElementById("vtx").onclick=()=>{ const vp=document.getElementById("vp"); const cur=[...vp.querySelectorAll(".vpg")].find(d=>d.offsetTop+d.offsetHeight>vp.scrollTop+40); VIEW.txt=!VIEW.txt; applyTxt(); if(cur) vp.scrollTop=cur.offsetTop-vp.offsetTop; };
+document.getElementById("vp").addEventListener("scroll",()=>{ const vp=document.getElementById("vp"); const mid=vp.scrollTop+vp.clientHeight*.35; let cur=null; for(const d of vp.querySelectorAll(".vpg")){ if(d.offsetTop-vp.offsetTop<=mid) cur=d; else break; } if(cur&&+cur.dataset.p!==VIEW.p){ VIEW.p=+cur.dataset.p; setTitle(VIEW.p); } },{passive:true});
+document.addEventListener("keydown",e=>{ if(document.getElementById("viewer").style.display!=="flex") return; const vp=document.getElementById("vp");
+  if(e.key==="Escape"){ e.preventDefault(); history.back(); return; }
+  const h=vp.clientHeight; const m={ArrowDown:60,ArrowUp:-60,PageDown:h*.9,PageUp:-h*.9," ":h*.9,Home:-1e9,End:1e9}[e.key]; if(m!==undefined&&document.activeElement!==vp){ e.preventDefault(); vp.scrollBy({top:m,behavior:Math.abs(m)>1e8?"auto":"smooth"}); } });
 (function(){ const vp=document.getElementById("vp"); vp.style.touchAction="pan-x pan-y"; let sx=0,sy=0,t0=0,pd=0,z0=1,pinch=false;
   const dist=t=>Math.hypot(t[0].clientX-t[1].clientX,t[0].clientY-t[1].clientY);
   vp.addEventListener("touchstart",e=>{ if(e.touches.length===2){pinch=true;pd=dist(e.touches);z0=VIEW.z;} else {pinch=false;sx=e.touches[0].clientX;sy=e.touches[0].clientY;t0=Date.now();} },{passive:true});
   vp.addEventListener("touchmove",e=>{ if(pinch&&e.touches.length===2){ VIEW.z=Math.max(1,Math.min(5,z0*dist(e.touches)/pd)); applyZoom(); } },{passive:true});
-  vp.addEventListener("touchend",e=>{ if(pinch){ if(e.touches.length===0) pinch=false; return; } const t=e.changedTouches[0], dx=t.clientX-sx, dy=t.clientY-sy; if(Date.now()-t0>700) return;
-    const fit=VIEW.z<=1.05;
-    if(SET.dir!=="v"){ if(fit&&Math.abs(dx)>60&&Math.abs(dy)<60) step(dx<0?1:-1); }
-    else { const top=vp.scrollTop<=2, bot=vp.scrollTop+vp.clientHeight>=vp.scrollHeight-2; if(Math.abs(dy)>70&&Math.abs(dx)<60){ if(dy<0&&bot) step(1); else if(dy>0&&top) step(-1); } } },{passive:true});
+  vp.addEventListener("touchend",e=>{ if(pinch&&e.touches.length===0) pinch=false; },{passive:true});
 })();
 let SWMSG="";
 if(location.protocol.startsWith("http")&&"serviceWorker" in navigator){navigator.serviceWorker.register("sw.js").then(()=>{SWMSG="Offline mode: ready."}).catch(()=>{SWMSG="";});}
