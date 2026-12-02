@@ -747,7 +747,8 @@ function route(q,F){ VSEL=null; const it=intent(q);
     if(!v){ const k=F.step(fam.ask,fam.v.map(x=>O("v:"+x.id,x.label,x.sub,"◈","var(--gold2)")),{allLabel:"All of them",allSub:"Every "+fam.name.toLowerCase()+", each labelled"}); v=k==="*"?null:fam.v.find(x=>"v:"+x.id===k); }
     if(v){ VSEL={f:fam,v}; q=(v.cq&&!["parts","torque","draw","values","prec"].includes(it))?v.cq:q+" "+v.add; } }
   // 2) troubles and procedures (Troubleshooting) that match the question
-  if(!fam&&!["parts","torque","draw","values"].includes(it)&&KB&&KB.ts){ const C=tsCandidates(q).filter(x=>x[0]>=.9).slice(0,4);
+  const TSCUE=/\b(how|why|what to do|not|no|low|high|fail|fails|failure|fault|defect|defective|leak|leaks|leaking|leakage|alarm|problem|trouble|late|early|cut|cutting|reduce|increase|decrease|stuck|seized|noise|knock|knocking|hot|smoke|cannot|cant|doesnt|wont|error|abnormal|unstable|surge|surging|misfire|misfiring|firing|stop|stops|start|starting|ma|current|signal|slowdown|shutdown|deviation)\b/;
+  if(!fam&&!["parts","torque","draw","values"].includes(it)&&KB&&KB.ts&&TSCUE.test(prep(q))){ const C=tsCandidates(q).filter(x=>x[0]>=.9).slice(0,4);
     if(C.length){ const W=[]; if(/\b(ma|current|signal|sensor|alarm|id|message|wecs|fail|failure|slowdown|slow down)\b/.test(prep(q))){ const have=new Set(); C.slice(0,2).forEach(([sc,e])=>(e.wecs||[]).forEach(id=>KB.wecs.filter(w=>w.id===id&&!have.has(w.i)).forEach(w=>{have.add(w.i);W.push(w)}))); }
       const k=F.step("Which of these matches what you need?",C.map(([sc,e])=>O("t:"+e.id,e.title,(e.cat==="Procedures"?"Procedure":"Troubleshooting – "+e.cat)+(e.steps.length?" · step by step":"")+" · Operation & Data",TSCAT[e.cat]||"⚒",TSCOL[e.cat])).concat(W.slice(0,5).map(w=>O("w:"+w.i,(w.id?"ID "+w.id+" – ":"")+w.text.replace(/\s*\(ID[^)]*\)/,""),"WECS-9520 failure message – cause & procedure","⌁","var(--om)"))).concat([O("m:","Search all the manuals","Pages, drawings, spares, torques and letters for your words","🔎","var(--navy3)")]),{all:false});
       if(k.startsWith("t:")) return tsEntry(KB.ts.find(e=>e.id===k.slice(2)),F);
@@ -767,8 +768,13 @@ function fGeneral(q,F){
     const M=menuOptions(q), jobs=M.filter(o=>o.k.startsWith("mm:")), rest=M.filter(o=>!o.k.startsWith("mm:"));
     const opts=[]; rest.forEach(o=>{ if(o.k==="how"&&jobs.length) opts.push(O("mm",`Maintenance jobs (${jobs.length})`,jobs.slice(0,2).map(j=>j.t.split(" – ").slice(1).join(" – ")||j.t).join(" · "),"🔧","var(--mm)")); opts.push(O(o.k,o.t,o.s,o.ic,o.c)); });
     if(jobs.length&&!opts.some(o=>o.k==="mm")) opts.splice(Math.min(2,opts.length),0,O("mm",`Maintenance jobs (${jobs.length})`,jobs.slice(0,2).map(j=>j.t.split(" – ").slice(1).join(" – ")||j.t).join(" · "),"🔧","var(--mm)"));
+    if(KB&&KB.ts&&!VSEL){ const T=tsCandidates(q).filter(x=>x[0]>=.8); if(T.length) opts.push(O("ts",`Troubleshooting (${T.length})`,T.slice(0,2).map(x=>x[1].title).join(" · "),"⚒","var(--bad)")); }
+    if(!VSEL){ const cw=norm(comp.list[0].c.title.split(" – ")[0]).replace(/[^a-z ]/g," ").trim(); const R=[]; VFAM.forEach(f=>f.v.forEach(v=>{ const L=norm(v.label+" "+v.tag), nq=prep(q).trim(); if((cw.length>3&&L.includes(cw))||(nq.length>3&&L.includes(nq))) R.push([f,v]); }));
+      R.forEach(([f,v])=>opts.push(O("rel:"+f.id+":"+v.id,v.sub.split(" · ")[0],v.label,"◈","var(--gold2)"))); }
     const k=F.step(`What do you need for <b>${VSEL?esc(VSEL.f.name)+` <span class="vt">[${esc(VSEL.v.tag)}]</span>`:esc(q)}</b>?`,opts,{allLabel:"All available data"});
     if(k==="draw") return fDraw(q,F);
+    if(k==="ts"){ const T=tsCandidates(q).filter(x=>x[0]>=.8).slice(0,10); const k2=F.step("Which trouble or procedure?",T.map(([sc,e])=>O("t:"+e.id,e.title,(e.cat==="Procedures"?"Procedure":"Troubleshooting – "+e.cat),TSCAT[e.cat]||"⚒",TSCOL[e.cat])),{all:false}); return tsEntry(KB.ts.find(e=>"t:"+e.id===k2),F); }
+    if(k.startsWith("rel:")){ const [,fid,vid]=k.split(":"); const f=VFAM.find(x=>x.id===fid), v=f&&f.v.find(x=>x.id===vid); if(v){ VSEL={f,v}; return fGeneral(v.cq||(f.name+" "+v.add),F); } }
     if(k==="sys"){ const P=sysPages(q); const G={}; P.forEach(p=>{const key=p.doc+"|"+secOf(p); (G[key]=G[key]||[]).push(p)}); const keys=Object.keys(G);
       const k2=F.step("Which system drawing?",keys.map((x,i)=>O("s"+i,(G[x][0].title||"").split(" – ")[0],`${DOCNAME[G[x][0].doc]} ${secOf(G[x][0])} · ${G[x].length} page${G[x].length>1?"s":""}`,DOCIC[G[x][0].doc],DOCCOL[G[x][0].doc])),{allLabel:"All system drawings"});
       const sel=k2==="*"?P:G[keys[+k2.slice(1)]]; return final(`<div class="say"><p>Swipe through the pages; tap one to zoom.</p></div>`+car(sel.map(pageCard),"Pages")); }
