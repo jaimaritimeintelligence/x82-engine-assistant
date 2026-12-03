@@ -725,7 +725,7 @@ function needData(m){ if(PAGES.length) return false; screen(m,`<div class="card"
 /* ================= home ================= */
 function vHome(m){
   const np=PAGES.length; if(!np&&ONLINE_SITE) return vSetup(m);
-  screen(m,`<div class="home"><div class="big">X82</div><h2>WinGD X82 Engine Assistant</h2><div class="tl">${np?np.toLocaleString()+" manual pages · works offline":"No manuals loaded yet"}</div>
+  screen(m,`<div class="home"><div class="big">X82</div><h2>WinGD X82 Engine Assistant</h2><div class="tl">${np?"A complete offline assistant for X82 engines":"No manuals loaded yet"}</div>
    <div class="hsearch"><input id="hq" type="search" enterkeyhint="search" placeholder="Ask about the main engine…" autocomplete="off"><button class="send" id="hgo" aria-label="Ask"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg></button></div>
    <div class="mode">Answers only from the WinGD manuals and service letters, with the page shown.</div>
    ${np?"":`<div class="mode" style="margin-top:10px">No manuals loaded yet – open ☰ → Load data packs.</div>`}
