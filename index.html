@@ -205,7 +205,7 @@ ol.steps{margin:0;padding-left:22px}ol.steps li{margin:6px 0}
 </div></div>
 <div id="viewer">
   <div class="bar"><button id="vx" aria-label="Close">✕</button><div class="ttl" id="vt"></div>
-  <button id="vzo">－</button><button id="vzi">＋</button><button id="vtx">Aa</button></div>
+  <button id="vall" class="hidden" style="width:auto;padding:0 10px;font-size:12px">Whole section</button><button id="vzo">－</button><button id="vzi">＋</button><button id="vtx">Aa</button></div>
   <div class="pane" id="vp"></div>
 </div>
 <script src="jszip.min.js"></script>
@@ -479,37 +479,51 @@ function tsEntry(e,F){
     const o=Q.o[+k.slice(1)]; if(o&&o.t.length){ tags=tags||new Set(); o.t.forEach(t=>tags.add(t)); asked.push(o.l); } else if(o) asked.push(o.l); });
   const fit=x=>!tags||!x.t||!x.t.length||x.t.some(t=>tags.has(t));
   const causes=e.causes.filter(fit), other=e.causes.filter(c=>!fit(c)), steps=e.steps.filter(fit), ostep=e.steps.filter(s=>!fit(s));
-  return final(tsCard(e,causes,steps,asked), tsMore(e,other,ostep));
+  // check questions: one manual cause at a time, in the manual's order – Yes / No / Not checked
+  const res=causes.map(()=>"u"); let found=-1;
+  if(causes.length>1){ for(let i=0;i<causes.length;i++){ const c=causes[i];
+      const k=F.step(`<span class="small">Check ${i+1} of ${causes.length} – from the manual table</span><br><b>${esc(c.c)}</b>${c.chk?`<br><span class="small">${esc(c.chk)}</span>`:""}<br>Is this what you find?`,
+        [O("y","Yes – I found this","Show me what to do","✔","var(--ok)"),O("n","No – checked, not this","Next check","✕","var(--bad)"),O("u","Not checked / not sure","Keep it on the list, next check","?","var(--navy3)"),O("s","Skip the checks","Show all the remaining causes now","»","var(--navy3)")],{all:false});
+      if(k==="y"){ res[i]="y"; found=i; break; } if(k==="n") res[i]="n"; if(k==="s") break; } }
+  return final(tsCard(e,causes,steps,asked,res,found), tsMore(e,other,ostep,causes,res,found));
 }
-const tsRef=(x)=>`<div class="ref">${badge("OM")} ${esc(x.ref)} ${pgBtn("OM",x.page,"Open page")}</div>`;
-function tsCard(e,causes,steps,asked){
+const tsRef=(x,lines)=>{ const to=endPage("OM",x.page,lines||(x.s?x.s.concat(x.notes||[]):[x.c,x.f,x.chk,x.text].concat(x.lines||[]).filter(Boolean))); return `<div class="ref">${badge("OM")} ${esc(x.ref)} ${pgBtn("OM",x.page,"",to)}</div>`; };
+function tsCard(e,causes,steps,asked,res,found){ res=res||causes.map(()=>"u"); if(found==null) found=-1;
   let h=`<div class="card hero"><div class="row"><span class="fn fn-ALM">${TSCAT[e.cat]||""} ${esc(e.cat)}</span></div><h3 style="margin-top:6px">${esc(e.title)}</h3>${asked.length?`<div class="small">You said: ${asked.map(esc).join(" · ")}</div>`:""}</div>`;
   if(e.warn) h+=`<div class="card t-bad"><b>⚠ ${esc(e.warn.text)}</b>${tsRef(e.warn)}</div>`;
-  if(e.ident) h+=`<div class="sect">How you recognise it</div><div class="card">${e.ident.lines.map(l=>`<div class="li">• ${esc(l)}</div>`).join("")}${tsRef(e.ident)}</div>`;
+  if(e.ident&&found<0) h+=`<div class="sect">How you recognise it</div><div class="card">${e.ident.lines.map(l=>`<div class="li">• ${esc(l)}</div>`).join("")}${tsRef(e.ident)}</div>`;
   if(e.general) h+=`<div class="card"><div class="li">${esc(e.general.text)}</div>${tsRef(e.general)}</div>`;
-  if(causes.length){ h+=`<div class="sect">Possible causes – check each, in the manual's order</div>`;
-    h+=causes.map((c,i)=>`<div class="card dx"><div class="dxn">${i+1}</div><div class="dxb"><div class="dxc"><b>${esc(c.c)}</b></div>${c.chk?`<div class="dxk"><span class="tag t-warn">Check</span> ${esc(c.chk)}</div>`:""}${c.f?`<div class="dxf"><span class="tag t-ok">Do</span> ${esc(c.f)}</div>`:`<div class="small">The manual gives no separate procedure for this cause.</div>`}${tsRef(c)}</div></div>`).join(""); }
-  if(steps.length) h+=steps.map(tsSteps).join("");
+  const cc=(c,n,lab)=>`<div class="card dx"><div class="dxn">${n}</div><div class="dxb">${lab||""}<div class="dxc"><b>${esc(c.c)}</b></div>${c.chk?`<div class="dxk"><span class="tag t-warn">Check</span> ${esc(c.chk)}</div>`:""}${c.f?`<div class="dxf"><span class="tag t-ok">Do</span> ${esc(c.f)}</div>`:`<div class="small">The manual gives no separate procedure for this cause.</div>`}${tsRef(c)}</div></div>`;
+  if(found>=0){ h+=`<div class="sect">Cause you found</div>`+cc(causes[found],"✔",`<span class="tag t-ok">Confirmed by you</span>`); }
+  else { const keep=causes.map((c,i)=>[c,i]).filter(([c,i])=>res[i]!=="n");
+    if(keep.length){ h+=`<div class="sect">${causes.length>1&&res.some(r=>r==="n")?"Still possible – not ruled out":"Possible causes – check each, in the manual's order"}</div>`+keep.map(([c],n)=>cc(c,n+1)).join(""); }
+    else if(causes.length) h+=`<div class="card small">You ruled out every cause the manual lists for this. See Show more for the other causes, related alarms and manual sections – or speak to the engine maker.</div>`; }
+  // procedure steps that belong to the cause found (same item tag), else all
+  const S=found>=0&&causes[found].t&&causes[found].t.length?steps.filter(s=>!s.t||!s.t.length||s.t.some(x=>causes[found].t.includes(x))):steps;
+  if(S.length) h+=S.map(tsSteps).join("");
   if(e.extra&&e.extra.length) h+=`<div class="card">${e.extra.map(x=>`<div class="li">• ${esc(x.text)}</div>${tsRef(x)}`).join("")}</div>`;
   const W=(e.wecs||[]).map(id=>KB.wecs.filter(w=>w.id===id)).flat();
-  if(W.length) h+=`<div class="sect">Related WECS-9520 messages</div><div class="card">${W.map(wecsItem).join("")}</div>`;
+  if(W.length&&found<0) h+=`<div class="sect">Related WECS-9520 messages</div><div class="card">${W.map(wecsItem).join("")}</div>`;
   if(!causes.length&&!steps.length) h+=`<div class="card small">The manual lists no cause for this choice. See the other causes under Show more.</div>`;
   return h; }
 function tsSteps(s){ return `<div class="sect">${esc(s.h)}</div><div class="card"><ol class="steps">${s.s.map(x=>`<li>${esc(x)}</li>`).join("")}</ol>${(s.notes||[]).map(n=>`<div class="note">Note: ${esc(n)}</div>`).join("")}${tsRef(s)}</div>`; }
-function tsMore(e,other,ostep){ let h="";
+function tsMore(e,other,ostep,causes,res,found){ let h=""; res=res||[];
+  const ruled=(causes||[]).filter((c,i)=>res[i]==="n"), rest=found>=0?(causes||[]).filter((c,i)=>i!==found&&res[i]!=="n"):[];
+  if(rest.length) h+=`<div class="sect">Other possible causes (not checked)</div>`+rest.map(c=>`<div class="card"><b>${esc(c.c)}</b>${c.f?`<div class="dxf"><span class="tag t-ok">Do</span> ${esc(c.f)}</div>`:""}${tsRef(c)}</div>`).join("");
+  if(ruled.length) h+=`<div class="sect">Ruled out by you</div>`+ruled.map(c=>`<div class="card" style="opacity:.75"><b>${esc(c.c)}</b>${tsRef(c)}</div>`).join("");
   if(other.length) h+=`<div class="sect">Other causes the manual lists</div>`+other.map(c=>`<div class="card"><b>${esc(c.c)}</b>${c.f?`<div class="dxf"><span class="tag t-ok">Do</span> ${esc(c.f)}</div>`:""}${tsRef(c)}</div>`).join("");
   if(ostep.length) h+=ostep.map(tsSteps).join("");
   if(e.rt155&&KB.rt155) h+=rt155Html();
   const A=(e.alarms||[]).map(t=>KB.alarms.find(a=>a.tag===t)).filter(Boolean);
   if(A.length) h+=`<div class="sect">Related alarms</div><div class="card">${A.map(alarmItem).join("")}</div>`;
   const secs=(e.see||[]); if(secs.length){ const P=secs.map(s=>{const d=/^\d{4}-\d$/.test(s)&&PAGES.find(p=>p.doc==="OM"&&(p.ref||"").startsWith(s))?"OM":"MM"; return PAGES.filter(p=>p.doc===d&&(p.ref||"").startsWith(s)).sort((a,b)=>a.p-b.p)[0];}).filter(Boolean);
-    if(P.length) h+=`<div class="sect">Manual sections to read</div>`+car(P.map(pageCard),"Sections"); }
+    if(P.length) h+=`<div class="sect">Manual sections the manual refers to</div>`+car(P.map(pageCard),"Sections"); }
   const L=slFor(e.title); if(L.length){ const E=expand(e.title); L.slice(0,6).forEach(r=>r.lines=bestLines(r.p,E)); h+=`<div class="sect">Service letters that mention this</div>`+car(L.slice(0,6).map(r=>srcCard(r,E,L)),"Letters"); }
   return h; }
 function rt155Html(ids){ const R=KB.rt155; const rows=ids?R.rows.filter(r=>r.ids.some(i=>ids.includes(i))):R.rows; if(!rows.length) return "";
   return `<div class="sect">Service letter RT-155 – ICU failure indications</div><div class="card"><div class="small">${esc(R.title)}</div><div class="note">${esc(R.note.text)}</div>
   ${rows.map(r=>`<div class="rt"><b>${esc(r.msg)}</b>${r.cond.map(c=>`<div class="small">${esc(c)}</div>`).join("")}<table class="tv"><tr><th>Possible cause</th><th>Remedy</th></tr>${r.rows.map(([c,f])=>`<tr><td>${esc(c)}</td><td>${f.map(esc).join("<br>")}</td></tr>`).join("")}</table></div>`).join("")}
-  <div class="note">${esc(R.att.text)}</div><div class="ref">${badge("SLF")} ${esc(rows[0].ref)} ${pgBtn("SLF",rows[0].p,"Open letter")}</div></div>`; }
+  <div class="note">${esc(R.att.text)}</div><div class="ref">${badge("SLF")} ${esc(rows[0].ref)} ${pgBtn("SLF",rows[0].p,"Open letter pages",rows[rows.length-1].p)}</div></div>`; }
 /* ================= parts that exist in several places: ask "which one?" and label each mention ================= */
 /* Labels are added by the app (gold [ ] tag). The manual words are never changed.
    A label is shown only when the line itself (item number / wording), the item number on that page's key,
@@ -593,7 +607,11 @@ function hl(s,E){let h=esc(s); if(!E) return h; [...E.terms.keys()].filter(t=>t.
 const DOCNAME={MM:"Manual",CB:"Code Book",FD:"Front Duke as-built",OM:"Op & Data",FA:"Fitting & Acc – Front Duke as-built",SLF:"Service Letter",SL2:"Service Letter",SL3:"Service Letter",SLN:"Service Letter",BMS:"AutoChief – Front Duke as-built"};
 const badge=d=>`<span class="doc d-${esc(d)}">${esc(DOCNAME[d]||d)}</span>`;
 function refLabel(p){const d=DOCS[p.doc]; return `${d?d.short:p.doc} · ${p.ref||"—"} · PDF page ${p.p}`}
-const pgBtn=(doc,p,label)=>`<button class="btn ghost sm" onclick="openPage('${doc}',${p})">${esc(label||"Open page")}</button>`;
+const pgBtn=(doc,p,label,to)=>`<button class="btn ghost sm" onclick="openPage('${doc}',${p}${to&&to>=p?","+to:""})">${esc(label||(to&&to>p?"Open pages ("+(to-p+1)+")":"Open page"))}</button>`;
+const tokz=s=>(s||"").toLowerCase().match(/[a-z0-9]+/g)||[];
+function endPage(doc,p0,lines){ // page where the last of these lines is printed (same page or up to 3 pages on)
+  const L=(lines||[]).filter(x=>x&&tokz(x).length>=3); if(!L.length) return p0; const t=tokz(L[L.length-1]).join(" ");
+  for(let q=p0;q<=p0+3;q++){ const pg=PAGES.find(x=>x.doc===doc&&x.p===q); if(pg&&tokz(pg.text).join(" ").includes(t)) return q; } return p0; }
 /* reflow manual text into readable paragraphs – words unchanged */
 function reflow(text,E,pg){
   const L=(text||"").split("\n").map(l=>l.trim()).filter(Boolean); const out=[]; let cur=null;
@@ -604,7 +622,7 @@ function reflow(text,E,pg){
 }
 function toast(m){const t=document.createElement("div");t.textContent=m;t.style.cssText="position:fixed;left:50%;bottom:140px;transform:translateX(-50%);background:#0d2b52;color:#fff;padding:10px 16px;border-radius:14px;z-index:80;font-size:14px;box-shadow:0 6px 20px rgba(0,0,0,.25)";document.body.appendChild(t);setTimeout(()=>t.remove(),2600)}
 
-function car(items,label){ if(!items.length) return ""; if(SET.dir==="v"||items.length===1) return `<div class="car v">${items.join("")}</div>`;
+function car(items,label){ if(!items.length) return ""; if(true) return (items.length>1&&label?`<div class="cnt">${esc(label)} · ${items.length}</div>`:"")+`<div class="car v">${items.join("")}</div>`;
   const n=items.length, hint=PCNAV?"◀ ▶ or drag":"swipe ◀ ▶"; return `<div class="cnt">${label?esc(label)+" · ":""}1 / ${n} · ${hint}</div><div class="carw"><button class="carb prev" aria-label="Previous" disabled>‹</button><div class="car" data-label="${esc(label||"")}">${items.join("")}</div><button class="carb next" aria-label="Next">›</button></div><div class="carnav">${items.slice(0,14).map((_,i)=>`<i class="${i?"":"on"}"></i>`).join("")}</div>`; }
 const PCNAV=matchMedia("(hover:hover) and (pointer:fine)").matches;
 let LASTCAR=null;
@@ -857,7 +875,7 @@ function fAlarmAspect(a,F){ const P=aParts(a); const sig=(hhiRow(a)||a.rows[0]).
 }
 function wecsHtml(w){ return `<div class="card hero"><div class="row"><span class="fn fn-ALM">WECS-9520</span>${w.id?`<b>ID ${esc(w.id)}</b>`:""}</div><h3 style="margin-top:6px">${esc(w.text)}</h3><div class="ref">${badge("OM")} ${esc(w.ref)}</div></div>`+
   car(w.cases.map((c,k)=>`<div class="card"><h4 style="margin-top:0">Case ${k+1}${c.ind?` · ${esc(c.ind)}`:""}</h4><div class="small" style="font-weight:800;color:var(--bad);margin-top:8px">WHY IT HAPPENS</div><div>${esc(c.cause)}</div>
-   <div class="small" style="font-weight:800;color:var(--ok);margin-top:10px">WHAT TO DO</div>${c.proc.map(s=>`<p class="para step">${esc(s.replace(/^⇒\s*/,"⇒ "))}</p>`).join("")}<div class="row" style="margin-top:8px">${pgBtn("OM",w.page)}</div></div>`),"Cases")+(KB&&KB.rt155&&w.id?rt155Html([w.id.split(" ")[0]]):""); }
+   <div class="small" style="font-weight:800;color:var(--ok);margin-top:10px">WHAT TO DO</div>${c.proc.map(s=>`<p class="para step">${esc(s.replace(/^⇒\s*/,"⇒ "))}</p>`).join("")}<div class="row" style="margin-top:8px">${pgBtn("OM",w.page,"",endPage("OM",w.page,w.cases&&w.cases.length?(w.cases[w.cases.length-1].proc||[]).concat([w.cases[w.cases.length-1].cause]).filter(Boolean).slice(-1):[w.text]))}</div></div>`),"Cases")+(KB&&KB.rt155&&w.id?rt155Html([w.id.split(" ")[0]]):""); }
 
 /* ---- spare parts ---- */
 function fParts(q,F){
@@ -1017,7 +1035,7 @@ function aParts(a){
       ${g.causes?`<div class="small" style="font-weight:800;color:var(--bad)">POSSIBLE CAUSES</div><ul>${g.causes.map(c=>`<li>${esc(c)}</li>`).join("")}</ul>`:""}
       ${g.steps?`<div class="small" style="font-weight:800;color:var(--ok)">WHAT TO DO</div><ol>${g.steps.map(c=>`<li>${esc(c)}</li>`).join("")}</ol>`:""}
       <div class="ref">${badge(g.doc)} ${esc(g.ref)}</div><div class="row" style="margin-top:8px">${pgBtn(g.doc,g.page)}</div></div>`); });
-    B.forEach(b=>{ const hd=b.head.replace(/\s{2,}/g," "); const bt=b.text.split("\n"); if(bt.length&&bt[0].replace(/\s+/g," ").trim()===hd) bt.shift(); w.push(`<div class="card"><h3>${esc(hd)}</h3>${reflow(bt.join("\n"),null,PAGES.find(x=>x.doc==="OM"&&x.p===b.page))}<div class="ref">${badge("OM")} ${esc(b.ref)} · word for word from the manual</div><div class="row" style="margin-top:8px">${pgBtn("OM",b.page)}</div></div>`); });
+    B.forEach(b=>{ const hd=b.head.replace(/\s{2,}/g," "); const bt=b.text.split("\n"); if(bt.length&&bt[0].replace(/\s+/g," ").trim()===hd) bt.shift(); w.push(`<div class="card"><h3>${esc(hd)}</h3>${reflow(bt.join("\n"),null,PAGES.find(x=>x.doc==="OM"&&x.p===b.page))}<div class="ref">${badge("OM")} ${esc(b.ref)} · word for word from the manual</div><div class="row" style="margin-top:8px">${pgBtn("OM",b.page,"",endPage("OM",b.page,b.text.split("\n")))}</div></div>`); });
     P.why=car(w,"Causes & actions"); P.whyn=w.length; }
   if(WW.length) P.wecs=`<div class="card"><h4 style="margin-top:0">Related WECS-9520 failure messages</h4>${WW.map(wecsItem).join("")}</div>`;
   if((a.links||[]).length) P.links=`<div class="card"><h4 style="margin-top:0">Related manual sections</h4>${a.links.map(l=>`<div class="item" onclick="openPage('${l.doc}',${l.page})"><div>${badge(l.doc)}</div><div class="tx"><b>${esc(l.sec)}</b><div class="small">${esc(l.title)}</div></div><div class="chev">›</div></div>`).join("")}</div>`;
@@ -1178,18 +1196,19 @@ function ansJob(sec){ const P=PAGES.filter(p=>p.doc==="MM"&&(p.ref||"").startsWi
 
 /* ================= page viewer (a screen of its own, so Back closes it) ================= */
 let VIEW={doc:null,p:0,z:1,txt:false,pages:[]}, VURLS=[], VOBS=null;
-function openPage(doc,p){ go("page",{doc,p}); }
+function openPage(doc,p,to){ go("page",to?{doc,p,to}:{doc,p}); }
 const grpKey=p=>(p.ref||"").replace(/\s*p\.\s*\d+\s*\/\s*\d+.*$/,"").trim();
 function sectionRun(doc,p){ // the whole section (consecutive pages with the same reference) around page p
   const all=PAGES.filter(x=>x.doc===doc).sort((a,b)=>a.p-b.p); const i=all.findIndex(x=>x.p===p); if(i<0) return [];
   const k=grpKey(all[i]); let a=i,b=i; while(a>0&&grpKey(all[a-1])===k&&all[a-1].p===all[a].p-1) a--; while(b<all.length-1&&grpKey(all[b+1])===k&&all[b+1].p===all[b].p+1) b++;
   return all.slice(a,b+1); }
-async function renderPage({doc,p}){
+async function renderPage({doc,p,to}){
   VIEW.doc=doc; VIEW.p=p; VURLS.forEach(u=>URL.revokeObjectURL(u)); VURLS=[]; if(VOBS) VOBS.disconnect();
-  let run=sectionRun(doc,p); if(!run.length) run=[{doc,p,ref:"",title:""}]; VIEW.pages=run;
+  const full=sectionRun(doc,p); let run=to?full.filter(x=>x.p>=p&&x.p<=to):full; if(to&&!run.length) run=PAGES.filter(x=>x.doc===doc&&x.p>=p&&x.p<=to).sort((a,b)=>a.p-b.p);
+  const vall=document.getElementById("vall"); vall.classList.toggle("hidden",!(to&&full.length>run.length)); vall.onclick=()=>go("page",{doc,p},true); if(!run.length) run=[{doc,p,ref:"",title:""}]; VIEW.pages=run;
   const vp=document.getElementById("vp");
   vp.innerHTML=run.map(pg=>`<div class="vpg" data-p="${pg.p}"><div class="vph">${esc(refLabel(pg))}</div><img class="vim" data-p="${pg.p}" alt=""><pre class="vtx hidden">${esc((pg.text||"")+(pg.ocr?"\n\n— text recognised from the drawing (OCR) —\n"+pg.ocr:""))}</pre></div>`).join("")
-    +`<div class="vend">End of ${esc(grpKey(run[0])||"section")} · ${run.length} page${run.length>1?"s":""}</div>`;
+    +(to&&full.length>run.length?`<div class="vend">${run.length} page${run.length>1?"s":""} for this item · <button class="btn ghost sm" onclick="go('page',{doc:'${doc}',p:${p}},true)">Show the whole section (${full.length} pages)</button></div>`:`<div class="vend">End of ${esc(grpKey(run[0])||"section")} · ${run.length} page${run.length>1?"s":""}</div>`);
   applyZoom(); applyTxt();
   VOBS=new IntersectionObserver(es=>es.forEach(async e=>{ if(!e.isIntersecting) return; const im=e.target; VOBS.unobserve(im); const b=await get("imgs",doc+"|"+im.dataset.p);
       if(b){ const u=URL.createObjectURL(b); VURLS.push(u); im.onload=()=>im.classList.add("ok"); im.src=u; } else { im.classList.add("none"); im.alt="No page image on this device – tap Aa for the text"; } }),{root:vp,rootMargin:"1800px 0px"});
@@ -1198,7 +1217,7 @@ async function renderPage({doc,p}){
   vp.tabIndex=-1; setTimeout(()=>vp.focus({preventScroll:true}),50);
 }
 function setTitle(p){ const pg=VIEW.pages.find(x=>x.p===p)||{}; const i=VIEW.pages.indexOf(pg);
-  document.getElementById("vt").textContent=(pg.ref?refLabel(pg):VIEW.doc+" p."+p)+(pg.title?" — "+pg.title:"")+(VIEW.pages.length>1?`  ·  page ${i+1} of ${VIEW.pages.length} in this section`:""); }
+  document.getElementById("vt").textContent=(pg.ref?refLabel(pg):VIEW.doc+" p."+p)+(pg.title?" — "+pg.title:"")+(VIEW.pages.length>1?`  ·  page ${i+1} of ${VIEW.pages.length}`:""); }
 function applyZoom(){ const vp=document.getElementById("vp"); vp.style.overflowX=VIEW.z>1.05?"auto":"hidden"; const w=(vp.clientWidth-(VIEW.z>1.05?0:0))*VIEW.z; vp.querySelectorAll(".vim").forEach(im=>im.style.width=w+"px"); }
 function applyTxt(){ document.querySelectorAll("#vp .vim").forEach(im=>im.classList.toggle("hidden",VIEW.txt)); document.querySelectorAll("#vp .vtx").forEach(t=>t.classList.toggle("hidden",!VIEW.txt)); }
 function openRef(doc,ref){const code=ref.split(" ")[0]; const pgno=(ref.match(/p\.(\d+)\/\d+/)||[])[1];
@@ -1222,9 +1241,7 @@ function vLibrary(m,{d}){
 }
 
 /* ================= settings ================= */
-function vSettings(m){ screen(m,`<div class="card"><h3>Answer cards</h3><div class="small">How the answer cards move on the phone. Manual pages always open as one long scroll of the whole section.</div><div class="seg" style="margin-top:10px"><button data-d="h" class="${SET.dir!=="v"?"on":""}">◀ ▶ Left / right</button><button data-d="v" class="${SET.dir==="v"?"on":""}">▲ ▼ Up / down</button></div></div>
-  <div class="card small">Pages always fit the screen width. Pinch to zoom; when zoomed in, drag to move around the page.</div>`);
-  m.querySelectorAll(".seg button").forEach(b=>b.onclick=async()=>{SET.dir=b.dataset.d; await put("kv","settings",SET); show(CUR);}); }
+function vSettings(m){ screen(m,`<div class="card"><h3>Settings</h3><div class="small">Answer cards and manual pages scroll down. Pinch (phone) or − / + (PC) to zoom a page. On a PC: mouse wheel, ↑ ↓, Page Up/Down; Esc closes a page.</div></div>`); }
 
 /* ================= packs ================= */
 function vPacks(m){
